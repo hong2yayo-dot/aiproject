@@ -19,170 +19,107 @@ st.set_page_config(
     layout="wide"
 )
 
-# pages 폴더의 상위 폴더
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 st.title("🚆 철도역별 이용객 분석")
-st.write("철도역별 승하차 인원과 이용객 순위 및 역별 노선 정보를 확인해 보세요.")
+st.write("철도역별 승하차 인원과 이용객 순위 및 전국 철도역 위치를 확인해 보세요.")
 
 
 # ==================================================
-# 2. 데이터 파일 경로
+# 2. CSV 파일 경로
 # ==================================================
 
-PASSENGER_FILE = (
-    BASE_DIR / "한국철도공사_역별 승하차 현황_20251231.csv"
-)
-
+PASSENGER_FILE = BASE_DIR / "한국철도공사_역별 승하차 현황_20251231.csv"
 STATION_FILE = BASE_DIR / "station_info.csv"
 
 
 # ==================================================
-# 3. CSV 파일 읽기 함수
+# 3. CSV 파일 읽기
 # ==================================================
 
 @st.cache_data
 def load_csv(file_path):
 
-    encodings = [
-        "utf-8-sig",
-        "cp949",
-        "euc-kr"
-    ]
+    encodings = ["utf-8-sig", "cp949", "euc-kr"]
 
     for encoding in encodings:
         try:
-            return pd.read_csv(
-                file_path,
-                encoding=encoding
-            )
+            return pd.read_csv(file_path, encoding=encoding)
         except UnicodeDecodeError:
             continue
 
-    raise ValueError(
-        f"CSV 인코딩 오류: {file_path.name}"
-    )
+    raise ValueError("CSV 인코딩 오류")
 
-
-# ==================================================
-# 4. 파일 존재 여부 확인
-# ==================================================
 
 if not PASSENGER_FILE.exists():
-
-    st.error("승하차 데이터 파일을 찾을 수 없습니다.")
-
-    st.write("찾는 폴더:")
-    st.code(str(BASE_DIR))
-
-    st.write("필요한 파일:")
-    st.code(PASSENGER_FILE.name)
-
+    st.error(f"승하차 데이터 파일을 찾을 수 없습니다: {PASSENGER_FILE}")
     st.stop()
-
 
 if not STATION_FILE.exists():
-
-    st.error("역 위치 데이터 파일을 찾을 수 없습니다.")
-
-    st.write("찾는 폴더:")
-    st.code(str(BASE_DIR))
-
-    st.write("필요한 파일:")
-    st.code("station_info.csv")
-
+    st.error(f"역 위치 데이터 파일을 찾을 수 없습니다: {STATION_FILE}")
     st.stop()
 
 
-# ==================================================
-# 5. CSV 데이터 불러오기
-# ==================================================
-
 try:
-
     passenger_df = load_csv(PASSENGER_FILE)
     location_df = load_csv(STATION_FILE)
 
 except Exception as e:
-
-    st.error(f"CSV 파일을 불러오는 중 오류가 발생했습니다: {e}")
+    st.error(f"CSV 파일 오류: {e}")
     st.stop()
 
 
 # ==================================================
-# 6. 필요한 컬럼 확인
+# 4. 필요한 컬럼 확인
 # ==================================================
 
 required_passenger_columns = [
-    "역명",
-    "승차인원",
-    "하차인원"
+    "역명", "승차인원", "하차인원"
 ]
 
 required_station_columns = [
-    "역명",
-    "위도",
-    "경도",
-    "노선",
-    "주소"
+    "역명", "위도", "경도", "노선", "주소"
 ]
 
 if not set(required_passenger_columns).issubset(passenger_df.columns):
-
-    st.error("승하차 데이터의 컬럼 이름이 올바르지 않습니다.")
-
-    st.write("필요한 컬럼:", required_passenger_columns)
-    st.write("현재 컬럼:", list(passenger_df.columns))
-
+    st.error("승하차 데이터의 컬럼 이름을 확인해 주세요.")
+    st.write(list(passenger_df.columns))
     st.stop()
 
-
 if not set(required_station_columns).issubset(location_df.columns):
-
-    st.error("역 위치 CSV의 컬럼 이름이 올바르지 않습니다.")
-
-    st.write("필요한 컬럼:", required_station_columns)
-    st.write("현재 컬럼:", list(location_df.columns))
-
+    st.error("역 위치 CSV의 컬럼 이름을 확인해 주세요.")
+    st.write(list(location_df.columns))
     st.stop()
 
 
 # ==================================================
-# 7. 데이터 정리
+# 5. 데이터 정리
 # ==================================================
 
 passenger_df = passenger_df.copy()
 location_df = location_df.copy()
 
-# 숫자 데이터 변환
 passenger_df["승차인원"] = pd.to_numeric(
-    passenger_df["승차인원"],
-    errors="coerce"
+    passenger_df["승차인원"], errors="coerce"
 ).fillna(0)
 
 passenger_df["하차인원"] = pd.to_numeric(
-    passenger_df["하차인원"],
-    errors="coerce"
+    passenger_df["하차인원"], errors="coerce"
 ).fillna(0)
 
 location_df["위도"] = pd.to_numeric(
-    location_df["위도"],
-    errors="coerce"
+    location_df["위도"], errors="coerce"
 )
 
 location_df["경도"] = pd.to_numeric(
-    location_df["경도"],
-    errors="coerce"
+    location_df["경도"], errors="coerce"
 )
 
 
-# 역 이름 통일 함수
 def normalize_station_name(name):
-
     name = str(name).strip()
     name = name.replace(" ", "")
     name = name.replace("역", "")
-
     return name
 
 
@@ -196,7 +133,7 @@ location_df["역이름_비교"] = (
 
 
 # ==================================================
-# 8. 역별 승하차 인원 합계
+# 6. 역별 이용객 합계
 # ==================================================
 
 ranking_df = (
@@ -208,18 +145,12 @@ ranking_df = (
     })
 )
 
-# 총 이용객 계산
 ranking_df["총이용객"] = (
-    ranking_df["승차인원"] +
-    ranking_df["하차인원"]
+    ranking_df["승차인원"] + ranking_df["하차인원"]
 )
 
-
-# 역 이름 연결
 station_names = (
-    passenger_df[
-        ["역이름_비교", "역명"]
-    ]
+    passenger_df[["역이름_비교", "역명"]]
     .drop_duplicates("역이름_비교")
 )
 
@@ -229,8 +160,6 @@ ranking_df = ranking_df.merge(
     how="left"
 )
 
-
-# 이용객 순위 계산
 ranking_df = ranking_df.sort_values(
     "총이용객",
     ascending=False
@@ -240,19 +169,17 @@ ranking_df["순위"] = ranking_df.index + 1
 
 
 # ==================================================
-# 9. 역 위치 및 노선 정보 정리
+# 7. 역 위치 및 노선 정보 결합
 # ==================================================
 
 location_df = location_df.dropna(
     subset=["위도", "경도"]
 ).copy()
 
-# 같은 역이 여러 번 있으면 첫 번째 위치 정보를 사용
 location_df = location_df.drop_duplicates(
     subset=["역이름_비교"]
 )
 
-# 지도에 사용할 열만 선택
 station_info = location_df[
     [
         "역이름_비교",
@@ -264,7 +191,6 @@ station_info = location_df[
     ]
 ].copy()
 
-# 이용객 정보와 역 위치 정보 결합
 merged_df = pd.merge(
     ranking_df,
     station_info,
@@ -275,7 +201,7 @@ merged_df = pd.merge(
 
 
 # ==================================================
-# 10. 이용객 순위 그래프
+# 8. 철도역 이용객 순위 그래프
 # ==================================================
 
 st.divider()
@@ -315,14 +241,11 @@ fig.update_layout(
     yaxis_title="역 이름"
 )
 
-st.plotly_chart(
-    fig,
-    use_container_width=True
-)
+st.plotly_chart(fig, use_container_width=True)
 
 
 # ==================================================
-# 11. 역 선택 및 상세 이용객 정보
+# 9. 역 선택
 # ==================================================
 
 st.divider()
@@ -340,24 +263,25 @@ selected_row = ranking_df[
 ].iloc[0]
 
 
+# ==================================================
+# 10. 선택한 역 이용객 정보
+# ==================================================
+
 col1, col2, col3 = st.columns(3)
 
 with col1:
-
     st.metric(
         "승차 인원",
         f"{selected_row['승차인원']:,.0f}명"
     )
 
 with col2:
-
     st.metric(
         "하차 인원",
         f"{selected_row['하차인원']:,.0f}명"
     )
 
 with col3:
-
     st.metric(
         "총 이용객",
         f"{selected_row['총이용객']:,.0f}명"
@@ -369,85 +293,108 @@ st.write(
 
 
 # ==================================================
-# 12. 선택한 역의 노선 및 주소 정보
+# 11. 선택한 역 위치 정보
 # ==================================================
 
 selected_location = merged_df[
-    merged_df["역이름_비교"]
-    ==
+    merged_df["역이름_비교"] ==
     normalize_station_name(selected_station)
-]
+].dropna(subset=["위도", "경도"])
+
+selected_map_row = None
 
 if not selected_location.empty:
 
-    location_row = selected_location.iloc[0]
+    selected_map_row = selected_location.iloc[0]
 
-    if pd.notna(location_row["위도"]):
+    st.markdown("#### 🚉 선택한 역의 노선 정보")
 
-        st.markdown("#### 🚉 선택한 역의 노선 정보")
+    route = selected_map_row["노선"]
+    address = selected_map_row["주소"]
 
-        route = location_row["노선"]
-        address = location_row["주소"]
-
-        if pd.notna(route):
-            st.write(f"**운행 노선:** {route}")
-        else:
-            st.write("**운행 노선:** 노선 정보 없음")
-
-        if pd.notna(address):
-            st.write(f"**주소:** {address}")
-
+    if pd.notna(route):
+        st.write(f"**운행 노선:** {route}")
     else:
+        st.write("**운행 노선:** 정보 없음")
 
-        st.info(
-            "선택한 역의 위치 및 노선 정보가 CSV에 없습니다."
-        )
+    if pd.notna(address):
+        st.write(f"**주소:** {address}")
+    else:
+        st.write("**주소:** 정보 없음")
+
+else:
+    st.warning(
+        "선택한 역의 위치 정보가 station_info.csv에 없습니다."
+    )
 
 
 # ==================================================
-# 13. 지도에 표시할 역 데이터
+# 12. 전국 철도역 지도 데이터
 # ==================================================
 
-map_df = merged_df[
-    (merged_df["위도"] >= 37.30) &
-    (merged_df["위도"] <= 37.85) &
-    (merged_df["경도"] >= 126.60) &
-    (merged_df["경도"] <= 127.30)
-].copy()
+# 기존 서울 좌표 제한을 완전히 삭제!
+# 위도와 경도가 존재하는 모든 역을 사용한다.
 
-map_df = map_df.dropna(
+map_df = merged_df.dropna(
     subset=["위도", "경도"]
-)
+).copy()
 
 
 # ==================================================
-# 14. 서울 지역 철도역 지도 만들기
+# 13. 전국 철도역 지도
 # ==================================================
 
 st.divider()
-st.subheader("🗺️ 서울 지역 철도역 지도")
+st.subheader("🗺️ 전국 철도역 위치 지도")
 
 st.caption(
-    "노란색 별표는 철도역 위치입니다. "
-    "별표를 누르면 해당 역의 이용객과 노선 정보를 확인할 수 있습니다."
+    "주황색 별표는 선택한 역이고, "
+    "노란색 별표는 다른 철도역입니다. "
+    "별표를 클릭하면 해당 역의 상세 정보를 확인할 수 있습니다."
 )
 
+
+# ==================================================
+# 14. 지도 중심 자동 설정
+# ==================================================
+
+if selected_map_row is not None:
+
+    # 선택한 역의 위도와 경도를 지도 중심으로 설정
+    map_center = [
+        float(selected_map_row["위도"]),
+        float(selected_map_row["경도"])
+    ]
+
+    # 선택한 역을 자세히 볼 수 있도록 확대
+    zoom_level = 13
+
+else:
+
+    # 위치 정보가 없으면 전국 중심으로 설정
+    map_center = [
+        36.5,
+        127.8
+    ]
+
+    zoom_level = 7
+
+
 rail_map = folium.Map(
-    location=[37.55, 126.98],
-    zoom_start=11,
+    location=map_center,
+    zoom_start=zoom_level,
     tiles="OpenStreetMap"
 )
 
 
 # ==================================================
-# 15. CSV의 역 위치 및 노선 정보 지도에 표시
+# 15. 전국 철도역 마커 표시
 # ==================================================
 
 for _, row in map_df.iterrows():
 
     station_name = str(row["역명"])
 
-    # 선택된 역인지 확인
     is_selected = (
         normalize_station_name(station_name)
         ==
@@ -455,17 +402,12 @@ for _, row in map_df.iterrows():
     )
 
     if is_selected:
-
         star_size = 42
-        star_color = "#FF8C00"
-
+        star_color = "#FF4500"
     else:
-
-        star_size = 28
+        star_size = 25
         star_color = "#FFD700"
 
-
-    # 노선과 주소 정보
     route = row["노선"]
     address = row["주소"]
 
@@ -475,7 +417,6 @@ for _, row in map_df.iterrows():
     if pd.isna(address):
         address = "정보 없음"
 
-    # HTML에 표시할 문자열 안전하게 처리
     safe_station = html.escape(station_name)
     safe_route = html.escape(str(route))
     safe_address = html.escape(str(address))
@@ -506,8 +447,8 @@ for _, row in map_df.iterrows():
 
     folium.Marker(
         location=[
-            row["위도"],
-            row["경도"]
+            float(row["위도"]),
+            float(row["경도"])
         ],
 
         popup=folium.Popup(
@@ -557,9 +498,9 @@ legend_html = """
     font-size: 14px;
     padding: 10px;
 ">
-<b>지도 범례</b><br>
-<span style="color:#FF8C00;">★</span> 선택한 역<br>
-<span style="color:#FFD700;">★</span> 일반 역
+    <b>지도 범례</b><br>
+    <span style="color:#FF4500;">★</span> 선택한 역<br>
+    <span style="color:#FFD700;">★</span> 일반 역
 </div>
 """
 
@@ -576,12 +517,11 @@ st_folium(
     rail_map,
     width=None,
     height=650,
-    key="railway_map"
+    key=f"railway_map_{normalize_station_name(selected_station)}"
 )
 
-
 st.caption(
-    f"지도에 표시된 역: {len(map_df)}개"
+    f"지도에 표시된 전국 철도역: {len(map_df)}개"
 )
 
 
