@@ -202,6 +202,7 @@ if not set(required_columns).issubset(passenger_df.columns):
 passenger_df = passenger_df.copy()
 location_df = location_df.copy()
 
+
 # 숫자 데이터 변환
 
 passenger_df["승차인원"] = pd.to_numeric(
@@ -368,8 +369,10 @@ st.subheader("🔎 역별 상세 이용객 정보")
 station_options = ranking_df["역명"].tolist()
 
 if not station_options:
+
     st.error("표시할 철도역 데이터가 없습니다.")
     st.stop()
+
 
 selected_station = st.selectbox(
     "확인할 역을 선택하세요.",
@@ -429,13 +432,13 @@ map_df = map_df.dropna(
 # 14. 철도 노선 데이터 가져오기
 # ==================================================
 
-@st.cache_data(ttl=86400, show_spinner=False)
+@st.cache_data(ttl=3600, show_spinner=False)
 def load_rail_lines():
 
     query = """
-    [out:json][timeout:20];
+    [out:json][timeout:40];
     (
-      way["railway"~"rail|subway|light_rail|tram"]
+      way["railway"~"^(rail|subway|light_rail|tram)$"]
       (37.30,126.60,37.85,127.30);
     );
     out geom;
@@ -447,8 +450,10 @@ def load_rail_lines():
     ]
 
     headers = {
-        "User-Agent": "RailwayStationAnalysisApp/1.0"
+        "User-Agent": "Mozilla/5.0 RailwayAnalysisApp"
     }
+
+    errors = []
 
     for url in urls:
 
@@ -458,12 +463,24 @@ def load_rail_lines():
                 url,
                 data={"data": query},
                 headers=headers,
-                timeout=(5, 20)
+                timeout=(15, 60)
             )
 
-            response.raise_for_status()
+            if response.status_code != 200:
+
+                errors.append(
+                    f"{url}: HTTP {response.status_code}"
+                )
+                continue
 
             data = response.json()
+
+            if "remark" in data:
+
+                errors.append(
+                    f"{url}: {data['remark']}"
+                )
+                continue
 
             lines = []
 
@@ -484,18 +501,38 @@ def load_rail_lines():
                     lines.append(coordinates)
 
             if lines:
-                return lines
 
-        except requests.exceptions.RequestException:
-            continue
+                return lines, errors
 
-        except ValueError:
-            continue
+            errors.append(
+                f"{url}: 노선 데이터가 없습니다."
+            )
 
-        except Exception:
-            continue
+        except requests.exceptions.Timeout:
 
-    return []
+            errors.append(
+                f"{url}: 서버 응답 시간 초과"
+            )
+
+        except requests.exceptions.RequestException as e:
+
+            errors.append(
+                f"{url}: 네트워크 오류 - {str(e)}"
+            )
+
+        except ValueError as e:
+
+            errors.append(
+                f"{url}: JSON 응답 오류 - {str(e)}"
+            )
+
+        except Exception as e:
+
+            errors.append(
+                f"{url}: 기타 오류 - {str(e)}"
+            )
+
+    return [], errors
 
 
 # ==================================================
@@ -521,10 +558,10 @@ rail_map = folium.Map(
 # ==================================================
 
 with st.spinner(
-    "철도 노선 정보를 불러오는 중입니다. 잠시 기다려 주세요."
+    "철도 노선 정보를 불러오는 중입니다."
 ):
 
-    rail_lines = load_rail_lines()
+    rail_lines, rail_errors = load_rail_lines()
 
 
 if rail_lines:
@@ -546,7 +583,17 @@ if rail_lines:
 else:
 
     st.warning(
-        "철도 노선 서버에 연결하지 못했습니다. "
+        "철도 노선을 불러오지 못했습니다."
+    )
+
+    with st.expander(
+        "서버 연결 오류 상세 내용 보기"
+    ):
+
+        for error in rail_errors:
+            st.write(error)
+
+    st.info(
         "역 위치와 이용객 정보는 계속 표시합니다."
     )
 
@@ -574,6 +621,7 @@ for _, row in map_df.iterrows():
 
         star_size = 28
         star_color = "#FFD700"
+
 
     popup_html = f"""
     <div style="width:190px; font-size:14px;">
