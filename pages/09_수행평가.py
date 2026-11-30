@@ -10,10 +10,159 @@ from streamlit_folium import st_folium
 
 
 # ==================================================
-# 1. 기본 설정
+
+# ==================================================
+# 13. ArcGIS 철도 노선 데이터 불러오기
 # ==================================================
 
-st.set_page_config(
+import requests
+import json
+
+@st.cache_data(ttl=86400, show_spinner=False)
+def load_rail_lines():
+
+    url = (
+        "https://portal.esrikr.com/arcgis/rest/services/"
+        "Hosted/MOIS_KR_Subway/FeatureServer/2/query"
+    )
+
+    # 서울 및 수도권 지도 범위
+    geometry = {
+        "xmin": 126.60,
+        "ymin": 37.30,
+        "xmax": 127.30,
+        "ymax": 37.85,
+        "spatialReference": {
+            "wkid": 4326
+        }
+    }
+
+    params = {
+        "where": "1=1",
+        "outFields": "sub_nm",
+        "returnGeometry": "true",
+        "geometry": json.dumps(geometry),
+        "geometryType": "esriGeometryEnvelope",
+        "inSR": "4326",
+        "outSR": "4326",
+        "spatialRel": "esriSpatialRelIntersects",
+        "f": "geojson"
+    }
+
+    response = requests.get(
+        url,
+        params=params,
+        timeout=(10, 30)
+    )
+
+    response.raise_for_status()
+
+    data = response.json()
+
+    if "error" in data:
+        raise ValueError(str(data["error"]))
+
+    features = data.get("features", [])
+
+    if not features:
+        raise ValueError("해당 지역의 철도 노선 데이터가 없습니다.")
+
+    lines = []
+
+    for feature in features:
+
+        properties = feature.get("properties", {})
+        geometry_data = feature.get("geometry")
+
+        if not geometry_data:
+            continue
+
+        line_name = properties.get("sub_nm", "철도 노선")
+        geometry_type = geometry_data.get("type")
+        coordinates = geometry_data.get("coordinates", [])
+
+        if geometry_type == "LineString":
+
+            coordinate_groups = [coordinates]
+
+        elif geometry_type == "MultiLineString":
+
+            coordinate_groups = coordinates
+
+        else:
+            continue
+
+        for group in coordinate_groups:
+
+            # GeoJSON은 경도, 위도 순서
+            # Folium은 위도, 경도 순서
+            points = [
+                [point[1], point[0]]
+                for point in group
+                if len(point) >= 2
+            ]
+
+            if len(points) >= 2:
+
+                lines.append({
+                    "name": line_name,
+                    "coordinates": points
+                })
+
+    if not lines:
+        raise ValueError("표시할 철도 선로가 없습니다.")
+
+    return lines
+
+
+# ==================================================
+# 14. 철도 노선 불러오기
+# ==================================================
+
+rail_lines = []
+
+try:
+
+    with st.spinner("철도 노선 데이터를 불러오는 중입니다."):
+
+        rail_lines = load_rail_lines()
+
+    st.success(
+        f"철도 노선 {len(rail_lines)}개 구간을 불러왔습니다."
+    )
+
+except Exception as e:
+
+    st.warning(
+        "철도 노선을 불러오지 못했습니다."
+    )
+
+    st.code(str(e))
+
+
+# ==================================================
+# 15. 철도 노선 노란색으로 지도에 표시
+# ==================================================
+
+if rail_lines:
+
+    for line in rail_lines:
+
+        folium.PolyLine(
+            locations=line["coordinates"],
+            color="#FFD700",
+            weight=5,
+            opacity=0.9,
+            tooltip=line["name"]
+        ).add_to(rail_map)
+
+else:
+
+    st.info(
+        "철도 노선은 표시되지 않지만 "
+        "역 위치와 이용객 정보는 확인할 수 있습니다."
+    )
+
     page_title="철도역 이용객 분석",
     page_icon="🚆",
     layout="wide"
