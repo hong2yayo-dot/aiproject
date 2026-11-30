@@ -10,165 +10,15 @@ from streamlit_folium import st_folium
 
 
 # ==================================================
-
-# ==================================================
-# 13. ArcGIS 철도 노선 데이터 불러오기
+# 1. 페이지 설정
 # ==================================================
 
-import requests
-import json
-
-@st.cache_data(ttl=86400, show_spinner=False)
-def load_rail_lines():
-
-    url = (
-        "https://portal.esrikr.com/arcgis/rest/services/"
-        "Hosted/MOIS_KR_Subway/FeatureServer/2/query"
-    )
-
-    # 서울 및 수도권 지도 범위
-    geometry = {
-        "xmin": 126.60,
-        "ymin": 37.30,
-        "xmax": 127.30,
-        "ymax": 37.85,
-        "spatialReference": {
-            "wkid": 4326
-        }
-    }
-
-    params = {
-        "where": "1=1",
-        "outFields": "sub_nm",
-        "returnGeometry": "true",
-        "geometry": json.dumps(geometry),
-        "geometryType": "esriGeometryEnvelope",
-        "inSR": "4326",
-        "outSR": "4326",
-        "spatialRel": "esriSpatialRelIntersects",
-        "f": "geojson"
-    }
-
-    response = requests.get(
-        url,
-        params=params,
-        timeout=(10, 30)
-    )
-
-    response.raise_for_status()
-
-    data = response.json()
-
-    if "error" in data:
-        raise ValueError(str(data["error"]))
-
-    features = data.get("features", [])
-
-    if not features:
-        raise ValueError("해당 지역의 철도 노선 데이터가 없습니다.")
-
-    lines = []
-
-    for feature in features:
-
-        properties = feature.get("properties", {})
-        geometry_data = feature.get("geometry")
-
-        if not geometry_data:
-            continue
-
-        line_name = properties.get("sub_nm", "철도 노선")
-        geometry_type = geometry_data.get("type")
-        coordinates = geometry_data.get("coordinates", [])
-
-        if geometry_type == "LineString":
-
-            coordinate_groups = [coordinates]
-
-        elif geometry_type == "MultiLineString":
-
-            coordinate_groups = coordinates
-
-        else:
-            continue
-
-        for group in coordinate_groups:
-
-            # GeoJSON은 경도, 위도 순서
-            # Folium은 위도, 경도 순서
-            points = [
-                [point[1], point[0]]
-                for point in group
-                if len(point) >= 2
-            ]
-
-            if len(points) >= 2:
-
-                lines.append({
-                    "name": line_name,
-                    "coordinates": points
-                })
-
-    if not lines:
-        raise ValueError("표시할 철도 선로가 없습니다.")
-
-    return lines
-
-
-# ==================================================
-# 14. 철도 노선 불러오기
-# ==================================================
-
-rail_lines = []
-
-try:
-
-    with st.spinner("철도 노선 데이터를 불러오는 중입니다."):
-
-        rail_lines = load_rail_lines()
-
-    st.success(
-        f"철도 노선 {len(rail_lines)}개 구간을 불러왔습니다."
-    )
-
-except Exception as e:
-
-    st.warning(
-        "철도 노선을 불러오지 못했습니다."
-    )
-
-    st.code(str(e))
-
-
-# ==================================================
-# 15. 철도 노선 노란색으로 지도에 표시
-# ==================================================
-
-if rail_lines:
-
-    for line in rail_lines:
-
-        folium.PolyLine(
-            locations=line["coordinates"],
-            color="#FFD700",
-            weight=5,
-            opacity=0.9,
-            tooltip=line["name"]
-        ).add_to(rail_map)
-
-else:
-
-    st.info(
-        "철도 노선은 표시되지 않지만 "
-        "역 위치와 이용객 정보는 확인할 수 있습니다."
-    )
-
+st.set_page_config(
     page_title="철도역 이용객 분석",
     page_icon="🚆",
     layout="wide"
 )
 
-# pages 폴더의 상위 폴더
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 st.title("🚆 철도역별 이용객 분석")
@@ -202,21 +52,22 @@ def load_csv(file_path):
         "euc-kr"
     ]
 
+    last_error = None
+
     for encoding in encodings:
 
         try:
-
             return pd.read_csv(
                 file_path,
                 encoding=encoding
             )
 
-        except UnicodeDecodeError:
-            continue
+        except UnicodeDecodeError as e:
+            last_error = e
 
     raise ValueError(
         f"CSV 인코딩 오류: {file_path.name}"
-    )
+    ) from last_error
 
 
 # ==================================================
@@ -227,7 +78,7 @@ if not PASSENGER_FILE.exists():
 
     st.error("승하차 데이터 파일을 찾을 수 없습니다.")
 
-    st.write("찾는 폴더:")
+    st.write("프로그램이 찾는 폴더:")
     st.code(str(BASE_DIR))
 
     st.write("필요한 파일:")
@@ -255,7 +106,6 @@ STATION_FILE = None
 for file in STATION_CANDIDATES:
 
     if file.exists():
-
         STATION_FILE = file
         break
 
@@ -267,7 +117,7 @@ if STATION_FILE is None:
     st.write("프로그램이 찾는 폴더:")
     st.code(str(BASE_DIR))
 
-    st.write("현재 폴더에 있는 파일:")
+    st.write("현재 폴더의 파일 목록:")
 
     st.write([
         file.name
@@ -321,10 +171,11 @@ elif {
 
 else:
 
-    st.error("역 위치 데이터의 컬럼 이름이 올바르지 않습니다.")
+    st.error(
+        "역 위치 데이터의 컬럼 이름이 올바르지 않습니다."
+    )
 
-    st.write(list(location_df.columns))
-
+    st.write("현재 컬럼:", list(location_df.columns))
     st.stop()
 
 
@@ -351,8 +202,8 @@ if not set(required_columns).issubset(passenger_df.columns):
 passenger_df = passenger_df.copy()
 location_df = location_df.copy()
 
+# 숫자 데이터 변환
 
-# 숫자 데이터로 변환
 passenger_df["승차인원"] = pd.to_numeric(
     passenger_df["승차인원"],
     errors="coerce"
@@ -374,7 +225,10 @@ location_df["경도"] = pd.to_numeric(
 )
 
 
-# 역 이름 비교 함수
+# ==================================================
+# 8. 역 이름 비교 함수
+# ==================================================
+
 def normalize_station_name(name):
 
     name = str(name).strip()
@@ -394,7 +248,7 @@ location_df["역이름_비교"] = (
 
 
 # ==================================================
-# 8. 역별 승하차 인원 합계
+# 9. 역별 승하차 인원 합계
 # ==================================================
 
 ranking_df = (
@@ -406,7 +260,6 @@ ranking_df = (
     })
 )
 
-# 총 이용객 계산
 ranking_df["총이용객"] = (
     ranking_df["승차인원"] +
     ranking_df["하차인원"]
@@ -414,6 +267,7 @@ ranking_df["총이용객"] = (
 
 
 # 역 이름 연결
+
 station_names = (
     passenger_df[
         ["역이름_비교", "역명"]
@@ -429,6 +283,7 @@ ranking_df = ranking_df.merge(
 
 
 # 이용객 순위 계산
+
 ranking_df = ranking_df.sort_values(
     "총이용객",
     ascending=False
@@ -438,7 +293,7 @@ ranking_df["순위"] = ranking_df.index + 1
 
 
 # ==================================================
-# 9. 역 위치와 이용객 데이터 결합
+# 10. 역 위치와 이용객 데이터 결합
 # ==================================================
 
 location_df = location_df.dropna(
@@ -459,7 +314,7 @@ merged_df = pd.merge(
 
 
 # ==================================================
-# 10. 이용객 순위 그래프
+# 11. 이용객 순위 그래프
 # ==================================================
 
 st.subheader("📊 철도역별 이용객 순위")
@@ -505,12 +360,16 @@ st.plotly_chart(
 
 
 # ==================================================
-# 11. 역 선택 및 상세 정보
+# 12. 역 선택 및 상세 정보
 # ==================================================
 
 st.subheader("🔎 역별 상세 이용객 정보")
 
 station_options = ranking_df["역명"].tolist()
+
+if not station_options:
+    st.error("표시할 철도역 데이터가 없습니다.")
+    st.stop()
 
 selected_station = st.selectbox(
     "확인할 역을 선택하세요.",
@@ -551,7 +410,7 @@ st.write(
 
 
 # ==================================================
-# 12. 지도에 표시할 역 데이터
+# 13. 지도에 표시할 역 데이터
 # ==================================================
 
 map_df = merged_df[
@@ -567,9 +426,10 @@ map_df = map_df.dropna(
 
 
 # ==================================================
-# 13. 철도 노선 데이터 가져오기
+# 14. 철도 노선 데이터 가져오기
 # ==================================================
 
+@st.cache_data(ttl=86400, show_spinner=False)
 def load_rail_lines():
 
     query = """
@@ -586,6 +446,10 @@ def load_rail_lines():
         "https://overpass.kumi.systems/api/interpreter"
     ]
 
+    headers = {
+        "User-Agent": "RailwayStationAnalysisApp/1.0"
+    }
+
     for url in urls:
 
         try:
@@ -593,6 +457,7 @@ def load_rail_lines():
             response = requests.post(
                 url,
                 data={"data": query},
+                headers=headers,
                 timeout=(5, 20)
             )
 
@@ -616,26 +481,25 @@ def load_rail_lines():
                 ]
 
                 if len(coordinates) >= 2:
-
                     lines.append(coordinates)
 
             if lines:
-
                 return lines
 
-        except requests.exceptions.Timeout:
+        except requests.exceptions.RequestException:
+            continue
 
+        except ValueError:
             continue
 
         except Exception:
-
             continue
 
     return []
 
 
 # ==================================================
-# 14. 지도 만들기
+# 15. 지도 만들기
 # ==================================================
 
 st.subheader("🗺️ 서울 지역 철도역 및 노선 지도")
@@ -653,12 +517,11 @@ rail_map = folium.Map(
 
 
 # ==================================================
-# 15. 철도 노선 불러오기 및 표시
+# 16. 철도 노선 불러오기 및 표시
 # ==================================================
 
 with st.spinner(
-    "철도 노선 정보를 불러오는 중입니다. "
-    "잠시 기다려 주세요."
+    "철도 노선 정보를 불러오는 중입니다. 잠시 기다려 주세요."
 ):
 
     rail_lines = load_rail_lines()
@@ -689,7 +552,7 @@ else:
 
 
 # ==================================================
-# 16. 역 위치 노란색 별표 표시
+# 17. 역 위치 노란색 별표 표시
 # ==================================================
 
 for _, row in map_df.iterrows():
@@ -711,7 +574,6 @@ for _, row in map_df.iterrows():
 
         star_size = 28
         star_color = "#FFD700"
-
 
     popup_html = f"""
     <div style="width:190px; font-size:14px;">
@@ -762,7 +624,7 @@ for _, row in map_df.iterrows():
 
 
 # ==================================================
-# 17. 지도 범례
+# 18. 지도 범례
 # ==================================================
 
 legend_html = """
@@ -790,7 +652,7 @@ rail_map.get_root().html.add_child(
 
 
 # ==================================================
-# 18. 지도 출력
+# 19. 지도 출력
 # ==================================================
 
 folium.LayerControl().add_to(rail_map)
@@ -804,7 +666,7 @@ st_folium(
 
 
 # ==================================================
-# 19. 선택한 역의 위치 정보
+# 20. 선택한 역의 위치 정보
 # ==================================================
 
 selected_location = merged_df[
@@ -848,7 +710,7 @@ if not selected_location.empty:
 
 
 # ==================================================
-# 20. 전체 이용객 순위표
+# 21. 전체 이용객 순위표
 # ==================================================
 
 st.subheader("📋 전체 철도역 이용객 순위표")
@@ -871,7 +733,7 @@ st.dataframe(
 
 
 # ==================================================
-# 21. 자료 출처
+# 22. 자료 출처
 # ==================================================
 
 st.divider()
